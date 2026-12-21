@@ -345,6 +345,31 @@ impl Hardware {
         !matmul.cmma.is_empty() || !matmul.mma.is_empty()
     }
 
+    /// The cooperative matrix (`cmma`) shapes the runtime advertises for this device.
+    pub fn cmma_shapes(&self) -> impl Iterator<Item = MmaConfig> + Clone + '_ {
+        self.properties.features.matmul.cmma.iter().copied()
+    }
+
+    /// Whether the runtime advertises the exact cooperative matrix (`cmma`) shape.
+    pub fn has_cmma_shape(
+        &self,
+        a_type: ElemType,
+        b_type: ElemType,
+        cd_type: ElemType,
+        m: u32,
+        n: u32,
+        k: u32,
+    ) -> bool {
+        self.properties.features.matmul.cmma.contains(&MmaConfig {
+            a_type,
+            b_type,
+            cd_type,
+            m,
+            n,
+            k,
+        })
+    }
+
     /// Whether a stage may be filled by the TMA engine: the bulk tensor copy, and the barriers its
     /// copies land on, as the tile DSL asks ([`CopyEngine::runs_on`]).
     pub fn bulk_tensor_copy(&self) -> bool {
@@ -1029,5 +1054,31 @@ mod tests {
             AtomicUsage::LoadStore,
         );
         assert!(!only_load_store.supports_cube_meeting());
+    }
+
+    #[test]
+    fn cmma_shape_queries_match_device_fixtures() {
+        use cubecl::ir::IntKind;
+        let f16 = ElemType::Float(FloatKind::F16);
+        let bf16 = ElemType::Float(FloatKind::BF16);
+        let f32 = ElemType::Float(FloatKind::F32);
+        let i8 = ElemType::Int(IntKind::I8);
+        let i32 = ElemType::Int(IntKind::I32);
+
+        let xe3 = devices::intel_ptl_xe3();
+        assert_eq!(xe3.cmma_shapes().count(), 6);
+        assert!(xe3.has_cmma_shape(f16, f16, f32, 8, 16, 16));
+        assert!(xe3.has_cmma_shape(bf16, bf16, f32, 8, 16, 16));
+        assert!(xe3.has_cmma_shape(i8, i8, i32, 8, 16, 32));
+        assert!(!xe3.has_cmma_shape(f16, f16, f32, 16, 16, 16));
+
+        let m4 = devices::apple_m4();
+        assert_eq!(m4.cmma_shapes().count(), 2);
+        assert!(m4.has_cmma_shape(f16, f16, f32, 8, 8, 8));
+        assert!(!m4.has_cmma_shape(bf16, bf16, f32, 8, 8, 8));
+
+        let adreno = devices::adreno_x2_90();
+        assert_eq!(adreno.cmma_shapes().count(), 0);
+        assert!(!adreno.has_cmma_shape(f16, f16, f32, 8, 16, 16));
     }
 }

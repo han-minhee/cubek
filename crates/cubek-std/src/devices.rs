@@ -129,6 +129,130 @@ pub fn m4_max() -> Hardware {
     })
 }
 
+/// Intel Core Ultra 7 356H (Panther Lake Xe3) under Vulkan: subgroups of 16..32, 48 KiB shared
+/// memory, and XMX `8 × 16 × 16` (`f16`/`bf16`) and `8 × 16 × 32` (`i8`/`u8`) cooperative matrix
+/// shapes.
+pub fn intel_ptl_xe3() -> Hardware {
+    let mut device = device(HardwareProperties {
+        plane_size_min: 16,
+        plane_size_max: 32,
+        max_shared_memory_size: 49152,
+        ..gpu(32, 49152)
+    });
+    device.features.plane = Plane::Ops | Plane::NonUniformControlFlow;
+    device.features.device_memory_scope = true;
+    let f16 = ElemType::Float(FloatKind::F16);
+    let bf16 = ElemType::Float(FloatKind::BF16);
+    let f32 = ElemType::Float(FloatKind::F32);
+    let i8 = ElemType::Int(IntKind::I8);
+    let i32 = ElemType::Int(IntKind::I32);
+    let u8 = ElemType::UInt(UIntKind::U8);
+    let u32_ty = ElemType::UInt(UIntKind::U32);
+    for cfg in [
+        MmaConfig {
+            a_type: f16,
+            b_type: f16,
+            cd_type: f16,
+            m: 8,
+            n: 16,
+            k: 16,
+        },
+        MmaConfig {
+            a_type: f16,
+            b_type: f16,
+            cd_type: f32,
+            m: 8,
+            n: 16,
+            k: 16,
+        },
+        MmaConfig {
+            a_type: bf16,
+            b_type: bf16,
+            cd_type: bf16,
+            m: 8,
+            n: 16,
+            k: 16,
+        },
+        MmaConfig {
+            a_type: bf16,
+            b_type: bf16,
+            cd_type: f32,
+            m: 8,
+            n: 16,
+            k: 16,
+        },
+        MmaConfig {
+            a_type: i8,
+            b_type: i8,
+            cd_type: i32,
+            m: 8,
+            n: 16,
+            k: 32,
+        },
+        MmaConfig {
+            a_type: u8,
+            b_type: u8,
+            cd_type: u32_ty,
+            m: 8,
+            n: 16,
+            k: 32,
+        },
+    ] {
+        device.features.matmul.cmma.insert(cfg);
+    }
+    u32_atomic_counters(&mut device);
+    f32_atomic_add(&mut device);
+    hardware(device)
+}
+
+/// Apple M4 (Metal native): 10 GPU cores, wave32 planes, 32 KiB shared memory, Metal's 30-binding
+/// cap, and `8 × 8 × 8` `f16` simdgroup cooperative matrix shapes.
+pub fn apple_m4() -> Hardware {
+    let mut device = device(HardwareProperties {
+        num_streaming_multiprocessors: Some(10),
+        max_bindings: 30,
+        ..gpu(32, 32 * 1024)
+    });
+    device.features.plane = Plane::Ops | Plane::NonUniformControlFlow;
+    device.features.device_memory_scope = true;
+    let f16 = ElemType::Float(FloatKind::F16);
+    let f32 = ElemType::Float(FloatKind::F32);
+    for cd_type in [f16, f32] {
+        device.features.matmul.cmma.insert(MmaConfig {
+            a_type: f16,
+            b_type: f16,
+            cd_type,
+            m: 8,
+            n: 8,
+            k: 8,
+        });
+    }
+    u32_atomic_counters(&mut device);
+    f32_atomic_add(&mut device);
+    hardware(device)
+}
+
+/// Qualcomm Adreno X2-90 (`wgpu` WGSL): wave64 planes, 32 KiB shared memory, no `f16`/`bf16`, and
+/// no cooperative matrix instructions.
+pub fn adreno_x2_90() -> Hardware {
+    let mut device = device(gpu(64, 32 * 1024));
+    device.features.plane = Plane::Ops | Plane::NonUniformControlFlow;
+    device.features.device_memory_scope = true;
+    device
+        .features
+        .types
+        .elem
+        .remove(&ElemType::Float(FloatKind::F16));
+    device
+        .features
+        .types
+        .elem
+        .remove(&ElemType::Float(FloatKind::BF16));
+    u32_atomic_counters(&mut device);
+    f32_atomic_add(&mut device);
+    hardware(device)
+}
+
 /// NVIDIA H100 SXM (Hopper).
 ///
 /// Unverified. Source: <https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/>
